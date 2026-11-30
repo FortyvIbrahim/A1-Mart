@@ -1,4 +1,5 @@
 const puppeteer = require("puppeteer");
+const PDFDocument = require("pdfkit");
 const fs = require("fs");
 const path = require("path");
 const logger = require("../utils/logger");
@@ -211,6 +212,250 @@ class PDFService {
       return marginSize;
     }
     return "15mm"; // default fallback
+  }
+
+  _parseMarginPt(marginSize) {
+    const valid = this.getMarginSize(marginSize);
+    const match = valid.match(/^(\d+(?:\.\d+)?)(mm|px|in|cm)$/);
+    if (!match) return 42;
+    const val = parseFloat(match[1]);
+    switch (match[2]) {
+      case "mm":
+        return val * 2.83465;
+      case "cm":
+        return val * 28.3465;
+      case "in":
+        return val * 72;
+      case "px":
+        return val * 0.75;
+      default:
+        return 42;
+    }
+  }
+
+  _generateTablePDFBufferWithPdfKit(
+    dataArray,
+    headersMapping,
+    customTitle = null,
+    size = "md",
+    orientation = "landscape",
+    marginSize = "15mm"
+  ) {
+    return new Promise((resolve, reject) => {
+      try {
+        const marginPt = Math.max(18, Math.min(72, this._parseMarginPt(marginSize)));
+        const isLandscape = this.getOrientation(orientation);
+        const doc = new PDFDocument({
+          size: "A4",
+          layout: isLandscape ? "landscape" : "portrait",
+          margin: marginPt,
+          bufferPages: true,
+        });
+
+        const chunks = [];
+        doc.on("data", (c) => chunks.push(c));
+        doc.on("end", () => resolve(Buffer.concat(chunks)));
+        doc.on("error", reject);
+
+        const fontSizes = {
+          xs: { title: 12, header: 8, body: 7, padX: 4, padY: 3 },
+          sm: { title: 13.5, header: 8.5, body: 7.5, padX: 5, padY: 4 },
+          md: { title: 15, header: 9.5, body: 8.5, padX: 6, padY: 5 },
+          lg: { title: 17, header: 10.5, body: 9.5, padX: 7, padY: 6 },
+        };
+        const fsCfg = fontSizes[size] || fontSizes.md;
+
+        const pageW = doc.page.width;
+        const pageH = doc.page.height;
+        const contentW = pageW - marginPt * 2;
+        const footerSpace = 22;
+        const bottomLimit = pageH - marginPt - footerSpace;
+
+        const keys = Object.keys(headersMapping || {});
+        const safeTitle = String(customTitle || "Report");
+        const firstDate = dataArray?.[0]?.order_date || dataArray?.[0]?.created_at || "";
+        let dateText = "";
+        if (firstDate) {
+          const parsed = new Date(firstDate);
+          if (!Number.isNaN(parsed.getTime())) {
+            dateText = `Date: ${parsed.toLocaleDateString("en-GB", {
+              weekday: "short",
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+            })}`;
+          }
+        }
+
+        const drawTitleBand = () => {
+          doc.font("Helvetica-Bold").fontSize(fsCfg.title).fillColor("#222222");
+          doc.text(safeTitle, marginPt, marginPt, {
+            width: dateText ? contentW * 0.72 : contentW,
+            lineBreak: false,
+            ellipsis: true,
+          });
+          if (dateText) {
+            doc.font("Helvetica").fontSize(fsCfg.header).fillColor("#666666");
+            doc.text(dateText, marginPt + contentW * 0.72, marginPt + 3, {
+              width: contentW * 0.28,
+              align: "right",
+              lineBreak: false,
+            });
+          }
+          const lineY = marginPt + fsCfg.title + 6;
+          doc
+            .moveTo(marginPt, lineY)
+            .lineTo(marginPt + contentW, lineY)
+            .lineWidth(0.8)
+            .strokeColor("#333333")
+            .stroke();
+          return lineY + 10;
+        };
+
+        if (!keys.length || !Array.isArray(dataArray) || dataArray.length === 0) {
+          const y = drawTitleBand();
+          doc.font("Helvetica").fontSize(fsCfg.body).fillColor("#666666");
+          doc.text("No data available", marginPt, y + 12, {
+            width: contentW,
+            align: "center",
+          });
+          doc.end();
+          return;
+        }
+
+        // Compute proportional column widths from header + sample row lengths
+        const isImageCol = (key) => {
+          const h = String(headersMapping[key] || "");
+          return key.toLowerCase().includes("image") || h.toLowerCase().includes("image");
+        };
+        const formatCellText = (item, key) => {
+          const rawVal = item ? item[key] : undefined;
+          if (rawVal === null || rawVal === undefined) return "";
+          if (isImageCol(key)) {
+            const s = String(rawVal).trim();
+            return /^(https?:\/\/|data:image\/)/i.test(s) ? "—" : s;
+          }
+          return String(rawVal);
+        };
+
+        const sampleSlice = dataArray.slice(0, 60);
+        const weights = keys.map((key) => {
+          const headerLen = String(headersMapping[key] || key).length;
+          let maxValLen = 0;
+          for (const row of sampleSlice) {
+            const len = formatCellText(row, key).length;
+            if (len > maxValLen) maxValLen = len;
+          }
+          return Math.min(34, Math.max(5, Math.max(headerLen, Math.min(28, maxValLen))));
+        });
+        const totalWeight = weights.reduce((a, b) => a + b, 0) || keys.length;
+        const minColW = Math.min(36, contentW / keys.length);
+        const rawWidths = weights.map((w) => Math.max(minColW, (w / totalWeight) * contentW));
+        const rawSum = rawWidths.reduce((a, b) => a + b, 0);
+        const colWidths = rawWidths.map((w) => (w / rawSum) * contentW);
+
+        const drawTableHeader = (startY) => {
+          doc.font("Helvetica-Bold").fontSize(fsCfg.header);
+          let maxH = 0;
+          keys.forEach((key, idx) => {
+            const label = String(headersMapping[key] || key);
+            const h = doc.heightOfString(label, {
+              width: Math.max(8, colWidths[idx] - fsCfg.padX * 2),
+            });
+            if (h > maxH) maxH = h;
+          });
+          const rowH = Math.max(18, maxH + fsCfg.padY * 2);
+          let x = marginPt;
+          keys.forEach((key, idx) => {
+            const w = colWidths[idx];
+            doc.rect(x, startY, w, rowH).fillAndStroke("#333333", "#333333");
+            doc.font("Helvetica-Bold").fontSize(fsCfg.header).fillColor("#FFFFFF");
+            doc.text(
+              String(headersMapping[key] || key),
+              x + fsCfg.padX,
+              startY + fsCfg.padY,
+              { width: Math.max(8, w - fsCfg.padX * 2), align: "left" }
+            );
+            x += w;
+          });
+          return startY + rowH;
+        };
+
+        let y = drawTitleBand();
+        y = drawTableHeader(y);
+
+        for (let rowIdx = 0; rowIdx < dataArray.length; rowIdx++) {
+          const item = dataArray[rowIdx];
+          doc.font("Helvetica").fontSize(fsCfg.body);
+          let maxCellH = 0;
+          const texts = keys.map((key, idx) => {
+            const txt = formatCellText(item, key);
+            const h = txt
+              ? doc.heightOfString(txt, {
+                  width: Math.max(8, colWidths[idx] - fsCfg.padX * 2),
+                })
+              : fsCfg.body;
+            if (h > maxCellH) maxCellH = h;
+            return txt;
+          });
+          const rowH = Math.min(bottomLimit - marginPt - 28, Math.max(16, maxCellH + fsCfg.padY * 2));
+
+          if (y + rowH > bottomLimit) {
+            doc.addPage();
+            y = drawTableHeader(marginPt);
+          }
+
+          const bg = rowIdx % 2 === 0 ? "#F9F9F9" : "#FFFFFF";
+          let x = marginPt;
+          keys.forEach((_, idx) => {
+            const w = colWidths[idx];
+            doc.rect(x, y, w, rowH).fillAndStroke(bg, "#DDDDDD");
+            if (texts[idx]) {
+              doc.font("Helvetica").fontSize(fsCfg.body).fillColor("#111111");
+              doc.text(texts[idx], x + fsCfg.padX, y + fsCfg.padY, {
+                width: Math.max(8, w - fsCfg.padX * 2),
+                height: rowH - fsCfg.padY,
+                ellipsis: true,
+              });
+            }
+            x += w;
+          });
+          y += rowH;
+        }
+
+        // Draw footer on every page
+        const range = doc.bufferedPageRange();
+        for (let i = range.start; i < range.start + range.count; i++) {
+          doc.switchToPage(i);
+          const footerY = pageH - marginPt - 12;
+          doc
+            .moveTo(marginPt, footerY - 4)
+            .lineTo(marginPt + contentW, footerY - 4)
+            .lineWidth(0.5)
+            .strokeColor("#DDDDDD")
+            .stroke();
+          doc.font("Helvetica").fontSize(7.5).fillColor("#666666");
+          doc.text("Generated using A1Mart Connect", marginPt, footerY, {
+            width: contentW * 0.7,
+            lineBreak: false,
+          });
+          doc.text(
+            `Page ${i + 1} of ${range.count}`,
+            marginPt + contentW * 0.7,
+            footerY,
+            {
+              width: contentW * 0.3,
+              align: "right",
+              lineBreak: false,
+            }
+          );
+        }
+
+        doc.end();
+      } catch (err) {
+        reject(err);
+      }
+    });
   }
 
   async generateCleaningPackingTablePDF(
@@ -456,100 +701,149 @@ class PDFService {
         ref: { data_count: dataArray?.length || 0 },
       });
 
-      const browser = await this._getBrowser();
+      const headerKeys = Object.keys(headersMapping || {});
+      const hasRenderableImages =
+        Array.isArray(dataArray) &&
+        dataArray.length <= 150 &&
+        headerKeys.some((key) => {
+          const headerName = String(headersMapping[key] || "");
+          const isImgCol =
+            key.toLowerCase().includes("image") ||
+            headerName.toLowerCase().includes("image");
+          if (!isImgCol) return false;
+          return dataArray.some(
+            (row) =>
+              typeof row?.[key] === "string" &&
+              /^(https?:\/\/|data:image\/)/i.test(row[key].trim())
+          );
+        });
 
-      logger.Log({
-        level: logger.LEVEL.INFO,
-        component: "SERVICE",
-        code: "SERVICE.PDF.BROWSER_LAUNCHED",
-        description: "Browser launched successfully",
-        category: "",
-        ref: {},
-      });
+      let pdfBuffer = null;
 
-      page = await browser.newPage();
+      // Only launch Chromium when small tables actually contain images to embed;
+      // otherwise (and automatically on Chromium launch failure on Render) use PdfKit directly.
+      if (hasRenderableImages && process.env.PDF_TABLE_ENGINE !== "pdfkit") {
+        try {
+          const browser = await this._getBrowser();
 
-      // Calculate CSS size mapping before HTML generation
-      const cssSizeMapping = this.getCSSSizeMapping(size);
+          logger.Log({
+            level: logger.LEVEL.INFO,
+            component: "SERVICE",
+            code: "SERVICE.PDF.BROWSER_LAUNCHED",
+            description: "Browser launched successfully",
+            category: "",
+            ref: {},
+          });
 
-      // Generate HTML content for the table
-      const htmlContent = this.generateCleaningPackingTableHTML(
-        dataArray,
-        headersMapping,
-        customTitle,
-        cssSizeMapping
-      );
+          page = await browser.newPage();
 
-      logger.Log({
-        level: logger.LEVEL.INFO,
-        component: "SERVICE",
-        code: "SERVICE.PDF.HTML_GENERATED",
-        description: "HTML content generated",
-        category: "",
-        ref: { html_length: htmlContent.length },
-      });
+          const cssSizeMapping = this.getCSSSizeMapping(size);
+          const htmlContent = this.generateCleaningPackingTableHTML(
+            dataArray,
+            headersMapping,
+            customTitle,
+            cssSizeMapping
+          );
 
-      await page.setContent(htmlContent, {
-        waitUntil: "domcontentloaded",
-        timeout: 60000,
-      });
+          logger.Log({
+            level: logger.LEVEL.INFO,
+            component: "SERVICE",
+            code: "SERVICE.PDF.HTML_GENERATED",
+            description: "HTML content generated",
+            category: "",
+            ref: { html_length: htmlContent.length },
+          });
 
-      // Wait briefly (max 800ms) for inline images on smaller exports without stalling
-      if ((dataArray?.length || 0) <= 150) {
-        await page.evaluate(
-          () =>
-            new Promise((resolve) => {
-              const imgs = Array.from(document.images || []);
-              if (imgs.length === 0) return resolve();
-              const timer = setTimeout(resolve, 800);
-              let pending = 0;
-              const done = () => {
-                pending -= 1;
-                if (pending <= 0) {
+          await page.setContent(htmlContent, {
+            waitUntil: "domcontentloaded",
+            timeout: 60000,
+          });
+
+          await page.evaluate(
+            () =>
+              new Promise((resolve) => {
+                const imgs = Array.from(document.images || []);
+                if (imgs.length === 0) return resolve();
+                const timer = setTimeout(resolve, 800);
+                let pending = 0;
+                const done = () => {
+                  pending -= 1;
+                  if (pending <= 0) {
+                    clearTimeout(timer);
+                    resolve();
+                  }
+                };
+                imgs.forEach((img) => {
+                  if (img.complete) return;
+                  pending += 1;
+                  img.addEventListener("load", done, { once: true });
+                  img.addEventListener("error", done, { once: true });
+                });
+                if (pending === 0) {
                   clearTimeout(timer);
                   resolve();
                 }
-              };
-              imgs.forEach((img) => {
-                if (img.complete) return;
-                pending += 1;
-                img.addEventListener("load", done, { once: true });
-                img.addEventListener("error", done, { once: true });
-              });
-              if (pending === 0) {
-                clearTimeout(timer);
-                resolve();
-              }
-            })
-        );
+              })
+          );
+
+          logger.Log({
+            level: logger.LEVEL.INFO,
+            component: "SERVICE",
+            code: "SERVICE.PDF.CONTENT_LOADED",
+            description: "Content loaded in browser",
+            category: "",
+            ref: {},
+          });
+
+          const isLandscape = this.getOrientation(orientation);
+          const margin = this.getMarginSize(marginSize);
+
+          pdfBuffer = await page.pdf({
+            format: "A4",
+            printBackground: true,
+            margin: {
+              top: margin,
+              right: margin,
+              bottom: margin,
+              left: margin,
+            },
+            preferCSSPageSize: false,
+            landscape: isLandscape,
+            timeout: 120000,
+          });
+
+          await page.close();
+          page = null;
+        } catch (puppeteerErr) {
+          if (page) {
+            try {
+              await page.close();
+            } catch {
+              // Ignore
+            }
+            page = null;
+          }
+          logger.Log({
+            level: logger.LEVEL.INFO,
+            component: "SERVICE",
+            code: "SERVICE.PDF.PUPPETEER_FALLBACK_TO_PDFKIT",
+            description: `Falling back to PdfKit: ${puppeteerErr.message}`,
+            category: "",
+            ref: { data_count: dataArray?.length || 0 },
+          });
+        }
       }
 
-      logger.Log({
-        level: logger.LEVEL.INFO,
-        component: "SERVICE",
-        code: "SERVICE.PDF.CONTENT_LOADED",
-        description: "Content loaded in browser",
-        category: "",
-        ref: {},
-      });
-
-      // Generate PDF with dynamic props
-      const isLandscape = this.getOrientation(orientation);
-      const margin = this.getMarginSize(marginSize);
-
-      const pdfBuffer = await page.pdf({
-        format: "A4",
-        printBackground: true,
-        margin: {
-          top: margin,
-          right: margin,
-          bottom: margin,
-          left: margin,
-        },
-        preferCSSPageSize: false,
-        landscape: isLandscape,
-        timeout: 120000,
-      });
+      if (!pdfBuffer) {
+        pdfBuffer = await this._generateTablePDFBufferWithPdfKit(
+          dataArray,
+          headersMapping,
+          customTitle,
+          size,
+          orientation,
+          marginSize
+        );
+      }
 
       logger.Log({
         level: logger.LEVEL.INFO,
@@ -559,9 +853,6 @@ class PDFService {
         category: "",
         ref: { pdf_size: pdfBuffer.length },
       });
-
-      await page.close();
-      page = null;
 
       // Generate PDF filename
       let pdfFilename;

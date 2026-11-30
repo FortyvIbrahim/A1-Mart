@@ -410,7 +410,11 @@ function DashboardBarChart({
           {emptyMessage}
         </Flex>
       ) : (
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer
+          width="100%"
+          height="100%"
+          initialDimension={{ width: 400, height: 220 }}
+        >
           <BarChart
             data={data}
             layout={isHorizontal ? "vertical" : "horizontal"}

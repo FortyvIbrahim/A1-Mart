@@ -366,7 +366,11 @@ export function DashboardDonut({
   return (
     <Flex align="center" gap="40px" direction={{ base: "column", sm: "row" }} minW={0}>
       <Box position="relative" w="220px" h="220px" flexShrink={0}>
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer
+          width="100%"
+          height="100%"
+          initialDimension={{ width: 220, height: 220 }}
+        >
           <PieChart>
             <Pie
               data={rows}
