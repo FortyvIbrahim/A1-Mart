@@ -23,7 +23,10 @@ import useStickering from "@/api/customHooks/useStickering";
 import usePurchaseReturns from "@/api/customHooks/usePurchaseReturns";
 import useBranches from "@/api/customHooks/useBranches";
 import AgGrid from "@/components/AgGrid";
-import { generatePDFWithToast } from "@/utils/pdfGenerator";
+import {
+  downloadGeneratedPdf,
+  generatePDFWithToast,
+} from "@/utils/pdfGenerator";
 import { SKU_TYPES } from "@/constants/sku_mode";
 import { DIST_WAREHOUSE_ID, PROD_WAREHOUSE_ID } from "@/constants/branches";
 import useBranchFilterAccess from "@/customHooks/useBranchFilterAccess";
@@ -1424,11 +1427,7 @@ function Dashboard() {
         orientation: "landscape",
       });
 
-      const pdfUrl =
-        response.code === 200 ? response.data.pdf_url : response.pdf_url;
-      if (pdfUrl) {
-        window.open(pdfUrl, "_blank");
-      }
+      downloadGeneratedPdf(response, fileName);
     } catch (error) {
       console.error("Error exporting PDF:", error);
     }
@@ -1506,11 +1505,7 @@ function Dashboard() {
         orientation: "landscape",
       });
 
-      const pdfUrl =
-        response.code === 200 ? response.data.pdf_url : response.pdf_url;
-      if (pdfUrl) {
-        window.open(pdfUrl, "_blank");
-      }
+      downloadGeneratedPdf(response, fileName);
     } catch (error) {
       console.error("Error exporting PDF:", error);
     }
@@ -1540,11 +1535,7 @@ function Dashboard() {
         orientation: "landscape",
       });
 
-      const pdfUrl =
-        response.code === 200 ? response.data.pdf_url : response.pdf_url;
-      if (pdfUrl) {
-        window.open(pdfUrl, "_blank");
-      }
+      downloadGeneratedPdf(response, fileName);
     } catch (error) {
       console.error("Error exporting PDF:", error);
     }
@@ -1643,11 +1634,7 @@ function Dashboard() {
         orientation: "landscape",
       });
 
-      const pdfUrl =
-        response.code === 200 ? response.data.pdf_url : response.pdf_url;
-      if (pdfUrl) {
-        window.open(pdfUrl, "_blank");
-      }
+      downloadGeneratedPdf(response, fileName);
     } catch (error) {
       console.error("Error exporting PDF:", error);
     }

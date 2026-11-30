@@ -132,9 +132,15 @@ class AccountsSheetRepository {
         `SELECT 
           accSheet.*,
           e.employee_name,
+          e.designation_id,
+          d.designation_name,
+          e.branch_id AS employee_branch_id,
+          b.branch_name AS employee_branch_name,
           bc.counter_name
         FROM accounts_sheet accSheet 
         LEFT JOIN employees e ON accSheet.employee_id = e.employee_code 
+        LEFT JOIN designations d ON e.designation_id = d.designation_id
+        LEFT JOIN branches b ON e.branch_id = b.branch_id
         LEFT JOIN billing_counter bc ON accSheet.billing_counter_id = bc.counter_id
         WHERE accSheet.id = ?`,
         [id],

@@ -2,6 +2,55 @@ import toast from "react-hot-toast";
 import { generatePDF } from "@/api/helpers/pdf";
 
 /**
+ * Trigger an immediate browser file download for a generated PDF response.
+ * Prefers inline `pdf_base64` (avoids popup blockers & cross-origin S3 download issues)
+ * and falls back to an anchor link for `pdf_url` when base64 is omitted.
+ */
+export const downloadGeneratedPdf = (response, fallbackFileName = "export.pdf") => {
+  if (typeof window === "undefined" || !response) return false;
+  const pdfData = response?.code === 200 ? response?.data : response;
+  if (!pdfData) return false;
+
+  const rawName = fallbackFileName || pdfData.pdf_filename?.split("/").pop() || "export.pdf";
+  const fileName = rawName.toLowerCase().endsWith(".pdf") ? rawName : `${rawName}.pdf`;
+
+  if (pdfData.pdf_base64) {
+    const binary = atob(pdfData.pdf_base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const blob = new Blob([bytes], { type: "application/pdf" });
+    const blobUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = fileName;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    return true;
+  }
+
+  const pdfUrl = pdfData?.pdf_url;
+  if (pdfUrl) {
+    const a = document.createElement("a");
+    a.href = pdfUrl;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.download = fileName;
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    return true;
+  }
+
+  return false;
+};
+
+/**
  * Generate PDF with toast notifications
  * @param {Object} params - PDF generation parameters
  * @param {Array} params.data - Array of data objects (required, min 1)
@@ -21,7 +70,7 @@ export const generatePDFWithToast = (params) => {
       // Handle both response structures: { code: 200, data: {...} } or direct response
       const pdfData = response.code === 200 ? response.data : response;
 
-      if (response.code === 200 || pdfData?.pdf_url) {
+      if (response.code === 200 || pdfData?.pdf_url || pdfData?.pdf_base64) {
         const recordCount = pdfData?.record_count || 0;
         return `PDF generated successfully! ${recordCount} record${
           recordCount !== 1 ? "s" : ""

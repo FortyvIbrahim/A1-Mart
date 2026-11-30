@@ -24,7 +24,10 @@ import CustomMenu from "@/components/CustomMenu";
 import AgGrid from "@/components/AgGrid";
 import usePurchaseReturns from "@/api/customHooks/usePurchaseReturns";
 import { downloadCsv, exportToExcel } from "@/utils/exportCSVFile";
-import { generatePDFWithToast } from "@/utils/pdfGenerator";
+import {
+  downloadGeneratedPdf,
+  generatePDFWithToast,
+} from "@/utils/pdfGenerator";
 import toast from "react-hot-toast";
 
 const EXPORT_HEADERS = {
@@ -370,11 +373,13 @@ function StockDetails() {
         size: "md",
         orientation: "landscape",
         s3_folder: "ag-grid-tmp",
-      }).then((response) => {
-        const pdfData = response?.code === 200 ? response?.data : response;
-        const pdfUrl = pdfData?.pdf_url;
-        if (pdfUrl) window.open(pdfUrl, "_blank");
-      });
+      })
+        .then((response) => {
+          downloadGeneratedPdf(response, filename);
+        })
+        .catch(() => {
+          // Error toast is handled by generatePDFWithToast
+        });
     } catch (err) {
       console.error(err);
       toast.error("Failed to export PDF");

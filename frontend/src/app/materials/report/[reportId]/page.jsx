@@ -30,7 +30,10 @@ import { capitalizeWords } from "@/utils/string";
 import { REPORT_CATEGORIES } from "../reportData";
 import { REPORT_GENERATORS } from "./reportGenerators";
 import exportCSVFile from "@/utils/exportCSVFile";
-import { generatePDFWithToast } from "@/utils/pdfGenerator";
+import {
+  downloadGeneratedPdf,
+  generatePDFWithToast,
+} from "@/utils/pdfGenerator";
 import moment from "moment";
 
 const ID_KEY_PATTERN = (key) =>
@@ -441,11 +444,7 @@ function ReportFilterPage({ params }) {
         orientation: "landscape",
         s3_folder: `reports/${reportDefinition.name}`,
       });
-      const pdfUrl =
-        response.code === 200 ? response.data.pdf_url : response.pdf_url;
-      if (pdfUrl) {
-        window.open(pdfUrl, "_blank");
-      }
+      downloadGeneratedPdf(response, fileName);
     } catch (error) {
       console.error("Error exporting PDF:", error);
     }

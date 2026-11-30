@@ -41,7 +41,10 @@ import { createPortal } from "react-dom";
 import MobileVirtualizedList from "./MobileVirtualizedList";
 import BadgeColumnFilter, { badgeFilterHandler } from "./BadgeColumnFilter";
 import { downloadCsv, exportToExcel } from "@/utils/exportCSVFile";
-import { generatePDFWithToast } from "@/utils/pdfGenerator";
+import {
+  downloadGeneratedPdf,
+  generatePDFWithToast,
+} from "@/utils/pdfGenerator";
 import { transformDataForExport } from "@/utils/aggridExport";
 import toast from "react-hot-toast";
 import { FaCog } from "react-icons/fa";
@@ -756,21 +759,28 @@ const AgGrid = React.forwardRef(function AgGrid(
         (acc, key) => ({ ...acc, [key]: key }),
         {}
       );
+      if (Object.keys(headers).length === 0) {
+        toast.error("No columns selected to export");
+        return;
+      }
+      const fileName = defaultExportFileName();
       generatePDFWithToast({
         data,
         headers,
-        pdf_name: defaultExportFileName(),
+        pdf_name: fileName,
         title: tableKey
-          ? capitalizeWordsLatest(tableKey?.replace("-", " "))
+          ? capitalizeWordsLatest(tableKey.replace(/-/g, " "))
           : "Table Export",
         size: "md",
         orientation: "landscape",
         s3_folder: "ag-grid-tmp",
-      }).then((response) => {
-        const pdfData = response?.code === 200 ? response?.data : response;
-        const pdfUrl = pdfData?.pdf_url;
-        if (pdfUrl) window.open(pdfUrl, "_blank");
-      });
+      })
+        .then((response) => {
+          downloadGeneratedPdf(response, fileName);
+        })
+        .catch(() => {
+          // Error toast is handled by generatePDFWithToast
+        });
     } catch (err) {
       console.error(err);
       toast.error("Failed to export PDF");

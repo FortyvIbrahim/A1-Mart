@@ -22,7 +22,10 @@ import {
   filterProductsByUserFilters,
   normalizeEan,
 } from "@/utils/stockChecker";
-import { generatePDFWithToast } from "@/utils/pdfGenerator";
+import {
+  downloadGeneratedPdf,
+  generatePDFWithToast,
+} from "@/utils/pdfGenerator";
 import { transformDataForExport } from "@/utils/aggridExport";
 import { formatStockDisplay } from "@/utils/stockFormat";
 import {
@@ -274,11 +277,7 @@ function PriceChecker() {
         orientation: "landscape",
         s3_folder: `reports/price-checker`,
       });
-      const pdfUrl =
-        response.code === 200 ? response.data.pdf_url : response.pdf_url;
-      if (pdfUrl) {
-        window.open(pdfUrl, "_blank");
-      }
+      downloadGeneratedPdf(response, fileName);
     } catch (error) {
       console.error("Error exporting PDF:", error);
     }

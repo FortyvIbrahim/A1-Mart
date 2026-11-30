@@ -11,6 +11,50 @@ class PDFService {
     this.queue = [];
     this.activeTasks = 0;
     this.maxTasks = 3;
+    this._browser = null;
+    this._browserLaunchPromise = null;
+  }
+
+  async _getBrowser() {
+    if (this._browser && this._browser.connected) {
+      return this._browser;
+    }
+    if (this._browserLaunchPromise) {
+      return this._browserLaunchPromise;
+    }
+    this._browserLaunchPromise = puppeteer
+      .launch({
+        headless: true,
+        executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
+        args: [
+          "--no-sandbox",
+          "--disable-setuid-sandbox",
+          "--disable-dev-shm-usage",
+          "--disable-gpu",
+          "--disable-background-networking",
+          "--disable-extensions",
+          "--disable-software-rasterizer",
+          "--disable-sync",
+          "--disable-translate",
+          "--disable-default-apps",
+          "--disable-features=site-per-process,IsolateOrigins",
+        ],
+        timeout: 60000,
+        protocolTimeout: 120000,
+      })
+      .then((browser) => {
+        this._browser = browser;
+        browser.once("disconnected", () => {
+          if (this._browser === browser) {
+            this._browser = null;
+          }
+        });
+        return browser;
+      })
+      .finally(() => {
+        this._browserLaunchPromise = null;
+      });
+    return this._browserLaunchPromise;
   }
 
   /**
@@ -401,7 +445,7 @@ class PDFService {
     marginSize = "15mm",
     s3Folder = "pdfs"
   ) {
-    let browser;
+    let page;
     try {
       logger.Log({
         level: logger.LEVEL.INFO,
@@ -412,26 +456,7 @@ class PDFService {
         ref: { data_count: dataArray?.length || 0 },
       });
 
-      browser = await puppeteer.launch({
-        headless: "new",
-        dumpio: true,
-        args: [
-          "--no-sandbox",
-          "--disable-setuid-sandbox",
-          "--disable-dev-shm-usage",
-          "--disable-gpu",
-          "--no-zygote",
-          "--disable-background-networking",
-          "--disable-extensions",
-          "--disable-software-rasterizer",
-          "--disable-sync",
-          "--disable-translate",
-          "--disable-default-apps",
-          "--disable-features=site-per-process,IsolateOrigins",
-          "--js-flags=--lite-mode",
-        ],
-        timeout: 30000,
-      });
+      const browser = await this._getBrowser();
 
       logger.Log({
         level: logger.LEVEL.INFO,
@@ -442,7 +467,7 @@ class PDFService {
         ref: {},
       });
 
-      const page = await browser.newPage();
+      page = await browser.newPage();
 
       // Calculate CSS size mapping before HTML generation
       const cssSizeMapping = this.getCSSSizeMapping(size);
@@ -464,7 +489,40 @@ class PDFService {
         ref: { html_length: htmlContent.length },
       });
 
-      await page.setContent(htmlContent, { waitUntil: "networkidle0" });
+      await page.setContent(htmlContent, {
+        waitUntil: "domcontentloaded",
+        timeout: 60000,
+      });
+
+      // Wait briefly (max 800ms) for inline images on smaller exports without stalling
+      if ((dataArray?.length || 0) <= 150) {
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => {
+              const imgs = Array.from(document.images || []);
+              if (imgs.length === 0) return resolve();
+              const timer = setTimeout(resolve, 800);
+              let pending = 0;
+              const done = () => {
+                pending -= 1;
+                if (pending <= 0) {
+                  clearTimeout(timer);
+                  resolve();
+                }
+              };
+              imgs.forEach((img) => {
+                if (img.complete) return;
+                pending += 1;
+                img.addEventListener("load", done, { once: true });
+                img.addEventListener("error", done, { once: true });
+              });
+              if (pending === 0) {
+                clearTimeout(timer);
+                resolve();
+              }
+            })
+        );
+      }
 
       logger.Log({
         level: logger.LEVEL.INFO,
@@ -490,6 +548,7 @@ class PDFService {
         },
         preferCSSPageSize: false,
         landscape: isLandscape,
+        timeout: 120000,
       });
 
       logger.Log({
@@ -502,7 +561,7 @@ class PDFService {
       });
 
       await page.close();
-      await browser.close();
+      page = null;
 
       // Generate PDF filename
       let pdfFilename;
@@ -544,26 +603,23 @@ class PDFService {
         ref: { s3_url: s3Url, pdf_filename: pdfFilename },
       });
 
-      return {
+      const responsePayload = {
         pdf_url: s3Url,
         pdf_filename: pdfFilename,
         s3_url: s3Url,
         date: new Date().toISOString().split("T")[0],
         record_count: dataArray.length,
       };
+      if (pdfBuffer.length <= 5 * 1024 * 1024) {
+        responsePayload.pdf_base64 = pdfBuffer.toString("base64");
+      }
+      return responsePayload;
     } catch (error) {
-      if (browser) {
+      if (page) {
         try {
-          await browser.close();
-        } catch (e) {
-          logger.Log({
-            level: logger.LEVEL.ERROR,
-            component: "SERVICE",
-            code: "SERVICE.PDF.BROWSER_CLOSE_ERROR",
-            description: e.toString(),
-            category: "",
-            ref: {},
-          });
+          await page.close();
+        } catch {
+          // Ignore page close errors after failure
         }
       }
       logger.Log({
@@ -626,20 +682,28 @@ class PDFService {
       .map((key) => `<th>${escapeHtml(headersMapping[key])}</th>`)
       .join("");
 
-    console.log(dataArray);
+    // Skip remote image rendering on large exports (>150 rows) so PDF generation stays fast
+    const renderImages = dataArray.length <= 150;
 
     // Generate table rows
     const tableRows = dataArray
       .map((item, index) => {
         const cells = Object.keys(headersMapping)
           .map((key) => {
-            const value = item[key] || "";
+            const rawVal = item ? item[key] : undefined;
+            const value = rawVal !== null && rawVal !== undefined ? rawVal : "";
             const headerName = headersMapping[key] || "";
             const isImageColumn =
               key.toLowerCase().includes("image") ||
               headerName.toLowerCase().includes("image");
+            const isImageUrl =
+              typeof value === "string" &&
+              /^(https?:\/\/|data:image\/)/i.test(value.trim());
 
-            if (isImageColumn && value) {
+            if (isImageColumn && isImageUrl) {
+              if (!renderImages) {
+                return `<td style="text-align: center;">-</td>`;
+              }
               // Render as image
               return `<td style="text-align: center; padding: 8px;">
                 <img src="${escapeHtml(
@@ -659,12 +723,14 @@ class PDFService {
       })
       .join("");
 
+    const safeTitle = escapeHtml(customTitle || "Cleaning & Packing Report");
+
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${customTitle || "Cleaning & Packing Report"}</title>
+    <title>${safeTitle}</title>
     <style>
         * {
             margin: 0;
@@ -778,8 +844,7 @@ class PDFService {
 <body>
     <div class="container">
         <div class="header">
-            <div class="report-title">${customTitle || "Cleaning & Packing Report"
-      }</div>
+            <div class="report-title">${safeTitle}</div>
             ${firstItemDate
         ? `<div class="report-date">Date: ${formatDate(
           firstItemDate

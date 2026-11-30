@@ -13,9 +13,9 @@ class PdfGeneratorRoutes {
       try {
         const schema = {
           data: Joi.array().min(1).required(),
-          pdf_name: Joi.string().optional(),
+          pdf_name: Joi.string().allow("", null).optional(),
           headers: Joi.object().optional(),
-          title: Joi.string().optional(),
+          title: Joi.string().allow("", null).optional(),
           size: Joi.string()
             .valid("xs", "sm", "md", "lg")
             .default("md")
