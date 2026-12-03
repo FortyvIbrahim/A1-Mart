@@ -40,12 +40,18 @@ class EmployeeAttendanceUsecase {
     return this.repo.delete(attendance_id);
   }
 
+  async getSyncStatus() {
+    const fromSynker = this.synker && this.synker.lastAttendanceSyncAt;
+    const last_sync_at = fromSynker || (await this.repo.getLastInsertedAt());
+    return { last_sync_at: last_sync_at || null };
+  }
+
   async syncFromDigisme() {
     if (!this.synker || !this.synker.syncDigismeAttendance) {
       throw new Error("Synker service is not configured for employee attendance sync.");
     }
     await this.synker.syncDigismeAttendance();
-    return { success: true };
+    return { success: true, last_sync_at: this.synker.lastAttendanceSyncAt || null };
   }
 }
 

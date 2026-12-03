@@ -8,7 +8,8 @@ import useAttendance from "@/api/customHooks/useAttendance";
 import useEmployee from "@/api/customHooks/useEmployee";
 import useEmployeeAllocations from "@/api/customHooks/useEmployeeAllocations";
 import BranchFilter from "@/components/BranchFilter";
-import { Box, Flex, Text, Spinner, Checkbox } from "@chakra-ui/react";
+import { Box, Button, Flex, Text, Spinner, Checkbox } from "@chakra-ui/react";
+import { LuRefreshCw } from "react-icons/lu";
 import DashboardBarChart from "@/components/dashboard/DashboardBarChart";
 import AttendanceHistoryDrawer from "@/components/dashboard/attendance/AttendanceHistoryDrawer";
 import DashboardChartLegend from "@/components/dashboard/DashboardChartLegend";
@@ -180,6 +181,13 @@ function AllocationBars({ rows, showFilled, activeDesignation, onSelect }) {
   );
 }
 
+const NO_HEADER_FILTER_FIELDS = new Set([
+  "profile_img_url",
+  "sessions",
+  "total",
+  "actions",
+]);
+
 function AttendanceDashboard() {
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [selectedBranchId, setSelectedBranchId] = useState("");
@@ -206,6 +214,9 @@ function AttendanceDashboard() {
     records,
     processedAttendanceByEmployeeCode,
     loading: loadingAttendance,
+    sync: syncAttendance,
+    isSyncing,
+    lastSyncAt,
   } = useAttendance({
     fromDate,
     toDate,
@@ -657,7 +668,9 @@ function AttendanceDashboard() {
           },
         ],
       },
-    ],
+    ].map((col) =>
+      NO_HEADER_FILTER_FIELDS.has(col.field) ? { ...col, filter: false } : col
+    ),
     []
   );
 
@@ -942,7 +955,33 @@ function AttendanceDashboard() {
   return (
     <GlobalWrapper permissionKey="view_attendance_dashboard">
       <Flex direction="column" gap="24px">
-        <DashboardPageTitle title="Attendance Dashboard" />
+        <DashboardPageTitle
+          title="Attendance Dashboard"
+          rightSection={
+            <Flex align="center" gap="12px">
+              <Flex direction="column" align="flex-end" gap="2px">
+                <Text fontSize="11px" lineHeight="13px" color="fg.muted">
+                  Last sync
+                </Text>
+                <Text fontSize="12px" lineHeight="15px" fontWeight="500" color="fg">
+                  {lastSyncAt
+                    ? moment(lastSyncAt).format("DD MMM YYYY, hh:mm A")
+                    : "—"}
+                </Text>
+              </Flex>
+              <Button
+                variant="outline"
+                bg="white"
+                size="sm"
+                onClick={syncAttendance}
+                loading={isSyncing}
+                loadingText="Syncing"
+              >
+                <LuRefreshCw /> Sync
+              </Button>
+            </Flex>
+          }
+        />
 
         <DashboardFilterPanel fields={filterFields} />
 

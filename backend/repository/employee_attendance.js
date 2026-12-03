@@ -5,6 +5,20 @@ class EmployeeAttendanceRepository {
     this.db = db;
   }
 
+  /** Time the newest punch row was written (fallback for "Last sync"). */
+  getLastInsertedAt() {
+    return new Promise((resolve, reject) => {
+      this.db.query(
+        "SELECT MAX(created_at) AS last_at FROM employee_attendance",
+        [],
+        (err, rows) => {
+          if (err) return reject(err);
+          resolve(rows && rows[0] ? rows[0].last_at : null);
+        }
+      );
+    });
+  }
+
   create(payload) {
     return new Promise((resolve, reject) => {
       this.db.query(

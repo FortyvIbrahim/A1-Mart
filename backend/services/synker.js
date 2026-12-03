@@ -147,7 +147,9 @@ class Synker {
 
   _isWithinWindow(now, window) {
     if (!window) return true;
-    const mins = now.getHours() * 60 + now.getMinutes();
+    // Windows are in India time, whatever timezone the host runs in.
+    const ist = moment(now).utcOffset(330);
+    const mins = ist.hours() * 60 + ist.minutes();
     const start = window.startHour * 60 + window.startMinute;
     const end = window.endHour * 60 + window.endMinute;
     return mins >= start && mins <= end;
@@ -207,12 +209,18 @@ class Synker {
       this._runScheduledJob(name, job);
     }
 
-    const scheduledTask = cron.schedule(cronSyntax, () => {
-      const now = new Date();
-      if (!this._isWithinWindow(now, window)) return;
-      console.log(`Running scheduled ${name} at ${now.toISOString()}`);
-      this._runScheduledJob(name, job);
-    });
+    // Cron hours in sync_config are India time (e.g. attendance 8-23). Cloud
+    // hosts (Railway/Render) run in UTC, so pin the timezone explicitly.
+    const scheduledTask = cron.schedule(
+      cronSyntax,
+      () => {
+        const now = new Date();
+        if (!this._isWithinWindow(now, window)) return;
+        console.log(`Running scheduled ${name} at ${now.toISOString()}`);
+        this._runScheduledJob(name, job);
+      },
+      { timezone: "Asia/Kolkata" }
+    );
     return scheduledTask;
   }
 
@@ -388,15 +396,18 @@ class Synker {
         this._fetchDigismeProcessedAttendance(),
       ]);
       const formattedAttendance = attendances.map((attendance) => {
-        let clockMoment = moment(
-          `${attendance.ClockDate} ${attendance.ClockTime}`,
-          "DD/MM/YYYY HH:mm:ss"
-        );
-
-        // In production, store clock time in UTC (IST - 5h30m)
-        if (String(process.env.IS_PROD).toLowerCase() === "true") {
-          clockMoment = clockMoment.subtract(330, "minutes");
-        }
+        // Digisme sends IST wall-clock time. Store it in the server's own
+        // local time, because the mysql driver reads DATETIME back as server
+        // local time. This used to depend on IS_PROD=true + a UTC server;
+        // when IS_PROD was missing (new Railway/Render deploy) every punch was
+        // stored 5h30m late, so evening punches showed up on the next day.
+        const clockMoment = moment
+          .utc(
+            `${attendance.ClockDate} ${attendance.ClockTime}`,
+            "DD/MM/YYYY HH:mm:ss"
+          )
+          .subtract(330, "minutes") // IST -> UTC
+          .local();
 
         return {
           employee_code: attendance.Code,
@@ -430,6 +441,7 @@ class Synker {
       await this.employeeAttendanceUsecase.bulkUpsertProcessed(
         formattedProcessedAttendance
       );
+      this.lastAttendanceSyncAt = new Date();
       console.log("Attendance synced successfully");
     } catch (error) {
       console.error(error);
@@ -1506,8 +1518,8 @@ class Synker {
   _fetchDigismeAttendance() {
     return new Promise(async (resolve, reject) => {
       try {
-        const fromDate = moment().subtract(1, "day").format("DD/MM/YYYY");
-        const toDate = moment().format("DD/MM/YYYY");
+        const fromDate = moment().utcOffset(330).subtract(1, "day").format("DD/MM/YYYY");
+        const toDate = moment().utcOffset(330).format("DD/MM/YYYY");
 
         const str = encryptAES({
           CompanyId: "6",
@@ -1558,8 +1570,8 @@ class Synker {
   _fetchDigismeProcessedAttendance() {
     return new Promise(async (resolve, reject) => {
       try {
-        const fromDate = moment().subtract(1, "day").format("DD/MM/YYYY");
-        const toDate = moment().format("DD/MM/YYYY");
+        const fromDate = moment().utcOffset(330).subtract(1, "day").format("DD/MM/YYYY");
+        const toDate = moment().utcOffset(330).format("DD/MM/YYYY");
 
         const str = encryptAES({
           CompanyId: "6",

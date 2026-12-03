@@ -53,6 +53,17 @@ export const getAttendanceById = (attendanceId) => {
   });
 };
 
+export const getAttendanceSyncStatus = () => {
+  return new Promise(async (resolve, reject) => {
+    try {
+      const res = await axiosInstance.get(`/employee-attendance/sync-status`);
+      resolve(res.data);
+    } catch (err) {
+      reject(err);
+    }
+  });
+};
+
 export const syncAttendance = () => {
   return new Promise(async (resolve, reject) => {
     try {

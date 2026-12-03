@@ -210,9 +210,10 @@ const AgGrid = React.forwardRef(function AgGrid(
       filter: true,
       flex: 1,
       minWidth: 100,
-      // Figma table headers are plain labels — no ≡ menu / filter buttons.
+      // No ≡ column menu, but every filterable column shows its filter
+      // dropdown in the header (as on the previous site).
       suppressHeaderMenuButton: true,
-      suppressHeaderFilterButton: true,
+      suppressHeaderFilterButton: false,
       // Long labels wrap onto two lines as in Figma ("Completion %").
       wrapHeaderText: true,
       autoHeaderHeight: true,

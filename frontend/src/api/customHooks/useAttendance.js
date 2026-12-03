@@ -6,6 +6,7 @@ import moment from "moment";
 import {
   getAttendanceList,
   getProcessedAttendanceList,
+  getAttendanceSyncStatus,
   syncAttendance,
 } from "../helpers/employee_attendance";
 
@@ -22,6 +23,7 @@ function useAttendance(options = {}) {
     useState(new Map());
   const [loading, setLoading] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [lastSyncAt, setLastSyncAt] = useState(null);
 
   const from = useMemo(
     () => fromDate || moment().startOf("month").format("YYYY-MM-DD"),
@@ -78,12 +80,22 @@ function useAttendance(options = {}) {
     }
   }, [from, to, employeeCode]);
 
+  const fetchSyncStatus = useCallback(async () => {
+    try {
+      const res = await getAttendanceSyncStatus();
+      if (res?.code === 200) setLastSyncAt(res.data?.last_sync_at ?? null);
+    } catch (err) {
+      console.error(err);
+    }
+  }, []);
+
   const sync = useCallback(async () => {
     try {
       setIsSyncing(true);
       const data = await syncAttendance();
       if (data.code === 200) {
         toast.success("Attendance synced successfully");
+        setLastSyncAt(data.data?.last_sync_at ?? new Date().toISOString());
         fetchData();
       } else {
         throw data;
@@ -100,6 +112,10 @@ function useAttendance(options = {}) {
     fetchData();
   }, [fetchData]);
 
+  useEffect(() => {
+    fetchSyncStatus();
+  }, [fetchSyncStatus]);
+
   return {
     records,
     processedAttendanceByEmployeeCode,
@@ -107,6 +123,7 @@ function useAttendance(options = {}) {
     refetch: fetchData,
     sync,
     isSyncing,
+    lastSyncAt,
   };
 }
 

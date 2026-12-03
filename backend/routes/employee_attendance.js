@@ -19,6 +19,16 @@ class EmployeeAttendanceRoutes {
       res.end();
     });
 
+    router.get("/sync-status", async (_req, res) => {
+      try {
+        const resp = await this.usecase.getSyncStatus();
+        res.json({ code: 200, data: resp });
+      } catch (err) {
+        respondError(res, err);
+      }
+      res.end();
+    });
+
     router.post("/", async (req, res) => {
       try {
         const schema = {
