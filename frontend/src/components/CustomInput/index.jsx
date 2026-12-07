@@ -857,6 +857,7 @@ function CustomInput({
                     borderColor="border.subtle"
                   >
                     <Input
+                      autoFocus
                       placeholder="Search..."
                       value={searchTerm}
                       onChange={(e) => {
@@ -1683,8 +1684,12 @@ function CustomInput({
             {...labelStyle}
           >
             {label}
+            {label && isRequired && !viewOnly && (
+              <Text as="span" color="red.500" ml="2px">
+                *
+              </Text>
+            )}
           </Text>
-          {/* {isRequired && <Field.RequiredIndicator />} */}
 
           {errorPosition === "top" && errorMessage}
         </Flex>

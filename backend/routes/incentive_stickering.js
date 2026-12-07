@@ -38,7 +38,7 @@ class IncentiveStickeringRoutes {
         .required(),
       value: Joi.number().min(0).allow(null).optional(),
       ranges: Joi.array().items(rangeSchema).allow(null).optional(),
-      selected_month: Joi.date().allow(null).optional(),
+      selected_month: Joi.date().required(),
     });
 
     // Update schema (all fields optional)

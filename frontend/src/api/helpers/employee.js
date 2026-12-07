@@ -92,3 +92,14 @@ export const updateEmployee = (employeeCode, body) => {
     }
   });
 };
+
+export const importEmployees = (rows) => {
+  return new Promise(async function (resolve, reject) {
+    try {
+      const data = await axiosInstance.post("/employees/import", rows);
+      resolve(data.data);
+    } catch (err) {
+      reject(err.response?.data || err);
+    }
+  });
+};

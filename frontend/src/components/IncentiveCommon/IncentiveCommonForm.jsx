@@ -33,7 +33,10 @@ const INITIAL_VALUES = {
 
 const getValidationSchema = (showClusterSelection) =>
   Yup.object().shape({
-    selected_month: Yup.date().nullable(),
+    selected_month: Yup.date()
+      .nullable()
+      .typeError("Month is required")
+      .required("Month is required"),
     incentive_type: Yup.string()
       .oneOf(
         ["single_percentage", "ranged_percentage", "fixed", "ranged_fixed"],
@@ -177,11 +180,12 @@ export default function IncentiveCommonForm({
   const isEditMode = mode[0] === "edit";
 
   // Fetch existing data when month (and cluster_size when showClusterSelection) is selected (create mode only)
-  // Works with both month selected and month null
   const fetchExistingIncentive = async (month, clusterSize, setFieldValue) => {
-    if (!isCreateMode) return;
-    // When showClusterSelection, we need cluster_size to check existing; skip if not selected
-    if (showClusterSelection && (clusterSize == null || clusterSize === "")) {
+    if (
+      !isCreateMode ||
+      !month ||
+      (showClusterSelection && (clusterSize == null || clusterSize === ""))
+    ) {
       setExistingEntryId(null);
       setExistingEntryInfo(null);
       return;
@@ -246,50 +250,6 @@ export default function IncentiveCommonForm({
       setLoadingExisting(false);
     }
   };
-
-  // Initial check for existing entry when form loads in create mode (no month selected)
-  // Skip when showClusterSelection: we need cluster_size to determine existing entry
-  useEffect(() => {
-    if (isCreateMode && !incentiveId && !showClusterSelection) {
-      // Check for existing entry with no month on initial load
-      const checkInitial = async () => {
-        try {
-          setLoadingExisting(true);
-          const response = await getIncentiveCommonByTypeAndMonth(type, null);
-
-          if (response.code === 200 && response.data) {
-            // Handle both array and single object responses
-            const existing = Array.isArray(response.data)
-              ? response.data.find((item) => !item.selected_month)
-              : !response.data.selected_month
-              ? response.data
-              : null;
-
-            if (existing) {
-              // Existing entry found with no month - block the form
-              setExistingEntryId(existing.incentive_common_id);
-              setExistingEntryInfo({
-                selected_month: existing.selected_month,
-              });
-            } else {
-              // No existing entry - clear the block
-              setExistingEntryId(null);
-              setExistingEntryInfo(null);
-            }
-          } else {
-            // No existing entry - clear the block
-            setExistingEntryId(null);
-            setExistingEntryInfo(null);
-          }
-        } catch (err) {
-          console.error("Error fetching existing incentive:", err);
-        } finally {
-          setLoadingExisting(false);
-        }
-      };
-      checkInitial();
-    }
-  }, [isCreateMode, incentiveId, type, showClusterSelection]);
 
   useEffect(() => {
     if ((isEditMode || isViewMode) && incentive) {
@@ -538,9 +498,9 @@ export default function IncentiveCommonForm({
                     name="selected_month"
                     type="month"
                     method="date-picker"
-                    placeholder="Optional"
+                    placeholder="Select month"
                     viewOnly={isViewMode}
-                    showClearButton={true}
+                    isRequired
                     onChange={async (date) => {
                       setFieldValue("selected_month", date);
                       // Clear existing entry state when month changes
@@ -654,6 +614,7 @@ export default function IncentiveCommonForm({
                           valueField="percentage"
                           existingRanges={values.ranged_percentage || []}
                           viewOnly={isViewMode}
+                          isRequired
                         />
                         <ErrorMessage name="ranged_percentage">
                           {(msg) => (
@@ -689,6 +650,7 @@ export default function IncentiveCommonForm({
                           valueField="fixed"
                           existingRanges={values.ranged_fixed || []}
                           viewOnly={isViewMode}
+                          isRequired
                         />
                         <ErrorMessage name="ranged_fixed">
                           {(msg) => (

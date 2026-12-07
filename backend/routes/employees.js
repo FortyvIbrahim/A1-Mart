@@ -90,6 +90,57 @@ class EmployeesRoutes {
       res.end();
     });
 
+    router.post("/import", async (req, res) => {
+      try {
+        const schema = Joi.array()
+          .min(1)
+          .items(
+            Joi.object({
+              employee_code: Joi.string().trim().required(),
+              employee_name: Joi.string().trim().allow(null, "").optional(),
+              designation_id: Joi.number().integer().allow(null).optional(),
+              department_id: Joi.number().integer().allow(null).optional(),
+              section_id: Joi.number().integer().allow(null).optional(),
+              branch_id: Joi.number().integer().allow(null).optional(),
+              rest_day: Joi.number().integer().min(1).max(7).allow(null).optional(),
+              gender: Joi.string().valid("F", "M", "O").allow(null, "").optional(),
+              religion: Joi.string()
+                .valid("hindu", "muslim", "christian")
+                .allow(null, "")
+                .optional(),
+              marital_status: Joi.string().valid("S", "M").allow(null, "").optional(),
+              birthdate: Joi.date().allow(null).optional(),
+              probation: Joi.number().integer().allow(null).optional(),
+              confirmation_date: Joi.date().allow(null).optional(),
+              termination_date: Joi.date().allow(null).optional(),
+              email_id: Joi.string().email().allow(null, "").optional(),
+              hours_worked_per_year: Joi.number().precision(2).allow(null).optional(),
+              hours_worked_per_week: Joi.number().precision(2).allow(null).optional(),
+              part_time: Joi.boolean().optional(),
+              mobile_number: Joi.number().allow(null).optional(),
+              is_face_registered: Joi.boolean().optional(),
+              termination_reason: Joi.string().allow(null, "").optional(),
+              terminated: Joi.boolean().optional(),
+              profile_img_url: Joi.string().uri().allow(null, "").optional(),
+              incentive_type: Joi.string().max(50).allow(null, "").optional(),
+              account_no: Joi.string().max(50).allow(null, "").optional(),
+              ifsc_code: Joi.string().max(20).allow(null, "").optional(),
+              pf_uan: Joi.string().max(20).allow(null, "").optional(),
+              buyer_alias: Joi.string().max(255).allow(null, "").optional(),
+              employee_category: Joi.string().max(100).allow(null, "").optional(),
+            })
+          );
+        const isValid = Joi.validate(req.body, schema);
+        if (isValid.error !== null) throw isValid.error;
+
+        const resp = await this.usecase.bulkUpsert(isValid.value);
+        res.json({ code: 200, data: resp });
+      } catch (err) {
+        respondError(res, err);
+      }
+      res.end();
+    });
+
     router.post("/", async (req, res) => {
       try {
         const schema = {

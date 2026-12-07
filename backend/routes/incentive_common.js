@@ -36,7 +36,7 @@ class IncentiveCommonRoutes {
         .required(),
       value: Joi.number().min(0).allow(null).optional(),
       ranges: Joi.array().items(rangeSchema).allow(null).optional(),
-      selected_month: Joi.date().allow(null).optional(),
+      selected_month: Joi.date().required(),
       cluster_size: Joi.string()
         .valid("small", "medium", "large")
         .allow(null)

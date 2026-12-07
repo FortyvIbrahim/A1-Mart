@@ -20,6 +20,7 @@ const RangeSelector = ({
   valueField = "value",
   existingRanges = [],
   viewOnly = false,
+  isRequired = false,
 }) => {
   const { values, setFieldValue } = useFormikContext();
   const ranges = values[name] || [];
@@ -60,6 +61,11 @@ const RangeSelector = ({
       <Flex justifyContent="space-between" alignItems="center" mb="16px">
         <Text fontSize="sm" fontWeight="medium">
           {label}
+          {label && isRequired && !viewOnly && (
+            <Text as="span" color="red.500" ml="2px">
+              *
+            </Text>
+          )}
         </Text>
         {!viewOnly && (
           <Button size="xs" onClick={addRange} leftIcon={<FaPlus />}>
@@ -187,6 +193,11 @@ const RangeSelector = ({
                 <Box mb="8px">
                   <Text fontSize="xs" mb="4px" color="gray.600">
                     {valueField === "percentage" ? "Percentage (%)" : "Fixed Value"}
+                    {isRequired && !viewOnly && (
+                      <Text as="span" color="red.500" ml="2px">
+                        *
+                      </Text>
+                    )}
                   </Text>
                   <Input
                     type="number"

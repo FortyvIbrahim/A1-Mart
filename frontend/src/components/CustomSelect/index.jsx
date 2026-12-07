@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Box, Flex, Portal, Text } from "@chakra-ui/react";
-import { LuCheck, LuChevronDown, LuChevronUp } from "react-icons/lu";
+import { Box, Flex, Input, InputGroup, Portal, Text } from "@chakra-ui/react";
+import { LuCheck, LuChevronDown, LuChevronUp, LuSearch, LuX } from "react-icons/lu";
 import { useDialogPortal } from "@/components/CustomDialog";
 
 /**
@@ -32,11 +32,17 @@ function CustomSelect({
   ariaLabel,
   portalContainer,
   customRender,
+  searchable = true,
+  searchPlaceholder = "Search...",
 }) {
   const dialogPortalRef = useDialogPortal();
   const [open, setOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(-1);
   const triggerRef = useRef(null);
   const menuRef = useRef(null);
+  const searchInputRef = useRef(null);
+  const optionRefs = useRef([]);
   const fallbackDialogRef = useRef(null);
   const [menuPos, setMenuPos] = useState({
     top: 0,
@@ -121,7 +127,7 @@ function CustomSelect({
         ? dialogPortalRef.current
         : fallbackDialogRef.current;
     const spaceBelow = window.innerHeight - rect.bottom;
-    const openUp = spaceBelow < 220 && rect.top > 220;
+    const openUp = spaceBelow < 280 && rect.top > 280;
     if (hostEl) {
       const hostRect = hostEl.getBoundingClientRect();
       setMenuPos({
@@ -145,8 +151,18 @@ function CustomSelect({
   }, [portalContainer, dialogPortalRef]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setSearchQuery("");
+      setActiveIndex(-1);
+      return;
+    }
     updatePosition();
+
+    if (searchable) {
+      requestAnimationFrame(() => {
+        searchInputRef.current?.focus({ preventScroll: true });
+      });
+    }
 
     const handleOutside = (e) => {
       if (
@@ -203,8 +219,73 @@ function CustomSelect({
     );
     return alreadyHasEmpty
       ? normalizedOptions
-      : [{ value: emptyValue, label }, ...normalizedOptions];
+      : [{ value: emptyValue, label, __isEmptyOption: true }, ...normalizedOptions];
   }, [multiple, allowEmpty, emptyLabel, placeholder, emptyValue, normalizedOptions]);
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return allItems;
+    return allItems.filter((opt) => {
+      if (opt.__isEmptyOption) return false;
+      return String(opt.label ?? "").toLowerCase().includes(q);
+    });
+  }, [allItems, searchQuery]);
+
+  useEffect(() => {
+    if (!open || activeIndex < 0) return;
+    optionRefs.current[activeIndex]?.scrollIntoView({ block: "nearest" });
+  }, [open, activeIndex]);
+
+  const handleSearchKeyDown = (e) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!filteredItems.length) return;
+      setActiveIndex((prev) => (prev + 1) % filteredItems.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!filteredItems.length) return;
+      setActiveIndex((prev) => (prev <= 0 ? filteredItems.length - 1 : prev - 1));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (!filteredItems.length) return;
+      const idx = activeIndex >= 0 && activeIndex < filteredItems.length ? activeIndex : 0;
+      const chosen = filteredItems[idx];
+      if (chosen) handleSelect(chosen.value);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setOpen(false);
+      onBlur?.();
+      triggerRef.current?.focus({ preventScroll: true });
+    }
+  };
+
+  const handleTriggerKeyDown = (e) => {
+    if (disabled) return;
+    if (!open) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        updatePosition();
+        setOpen(true);
+      } else if (
+        searchable &&
+        e.key.length === 1 &&
+        e.key !== " " &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault();
+        updatePosition();
+        setSearchQuery(e.key);
+        setActiveIndex(0);
+        setOpen(true);
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setOpen(false);
+      onBlur?.();
+    }
+  };
 
   return (
     <Box w={width ?? w} minW={minW}>
@@ -216,6 +297,7 @@ function CustomSelect({
         aria-label={ariaLabel ?? placeholder}
         aria-expanded={open}
         aria-haspopup="listbox"
+        onKeyDown={handleTriggerKeyDown}
         onClick={() => {
           if (disabled) return;
           updatePosition();
@@ -269,9 +351,8 @@ function CustomSelect({
               menuPos.placement === "top" ? `${menuPos.bottom}px` : undefined
             }
             left={`${menuPos.left}px`}
-            w={`${Math.max(menuPos.width, 160)}px`}
-            maxH="260px"
-            overflowY="auto"
+            w={`${Math.max(menuPos.width, 180)}px`}
+            overflow="hidden"
             bg="white"
             borderWidth="1px"
             borderColor="border"
@@ -281,62 +362,139 @@ function CustomSelect({
             zIndex={menuPos.inDialog ? 1800 : 1600}
             onMouseDown={(e) => e.stopPropagation()}
           >
-            {allItems.length === 0 ? (
-              <Box px="12px" py="10px">
-                <Text fontSize="13px" color="fg.muted">
-                  No options
-                </Text>
-              </Box>
-            ) : (
-              allItems.map((opt) => {
-                const selected = isSelected(opt.value);
-                return (
-                  <Flex
-                    as="button"
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    key={String(opt.value)}
-                    w="100%"
-                    alignItems="center"
-                    justifyContent="space-between"
-                    gap="10px"
-                    px="12px"
-                    py="9px"
-                    borderRadius="8px"
-                    bg={selected ? "#FFF5ED" : "transparent"}
-                    color={selected ? "#C95C18" : "fg"}
-                    fontSize="13px"
-                    fontWeight={selected ? "500" : "400"}
-                    textAlign="left"
-                    cursor="pointer"
-                    transition="background-color 0.12s ease"
-                    _hover={{ bg: "#FFF5ED" }}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleSelect(opt.value);
-                    }}
-                  >
-                    <Box flex={1} minW={0}>
-                      {customRender ? (
-                        customRender(opt)
-                      ) : (
-                        <Text truncate>{opt.label}</Text>
-                      )}
+            {searchable && (
+              <Box
+                px="4px"
+                pt="2px"
+                pb="6px"
+                mb="4px"
+                borderBottomWidth="1px"
+                borderColor="border.subtle"
+              >
+                <InputGroup
+                  startElement={
+                    <Box color="fg.muted" display="flex" pointerEvents="none">
+                      <LuSearch size={13} />
                     </Box>
-                    {selected && (
-                      <Box color="#F47721" flexShrink={0} display="flex">
-                        <LuCheck size={15} />
+                  }
+                  endElement={
+                    searchQuery ? (
+                      <Box
+                        as="button"
+                        type="button"
+                        aria-label="Clear search"
+                        color="fg.muted"
+                        display="flex"
+                        cursor="pointer"
+                        _hover={{ color: "fg" }}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }}
+                        onClick={() => {
+                          setSearchQuery("");
+                          setActiveIndex(-1);
+                          searchInputRef.current?.focus({ preventScroll: true });
+                        }}
+                      >
+                        <LuX size={13} />
                       </Box>
-                    )}
-                  </Flex>
-                );
-              })
+                    ) : null
+                  }
+                >
+                  <Input
+                    ref={searchInputRef}
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setActiveIndex(0);
+                    }}
+                    onKeyDown={handleSearchKeyDown}
+                    placeholder={searchPlaceholder}
+                    size="sm"
+                    h="34px"
+                    fontSize="12.5px"
+                    borderRadius="8px"
+                    bg="gray.50"
+                    borderColor="border"
+                    _focusVisible={{
+                      outline: "none",
+                      borderColor: "#F47721",
+                      bg: "white",
+                    }}
+                    autoComplete="off"
+                  />
+                </InputGroup>
+              </Box>
             )}
+            <Box
+              maxH="215px"
+              overflowY="auto"
+              overscrollBehavior="contain"
+              onWheel={(e) => e.stopPropagation()}
+            >
+              {filteredItems.length === 0 ? (
+                <Box px="12px" py="10px">
+                  <Text fontSize="13px" color="fg.muted">
+                    {searchQuery.trim() ? "No matching options" : "No options"}
+                  </Text>
+                </Box>
+              ) : (
+                filteredItems.map((opt, idx) => {
+                  const selected = isSelected(opt.value);
+                  const isActive = idx === activeIndex;
+                  return (
+                    <Flex
+                      ref={(el) => {
+                        optionRefs.current[idx] = el;
+                      }}
+                      as="button"
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      key={String(opt.value)}
+                      w="100%"
+                      alignItems="center"
+                      justifyContent="space-between"
+                      gap="10px"
+                      px="12px"
+                      py="9px"
+                      borderRadius="8px"
+                      bg={selected ? "#FFF5ED" : isActive ? "#FFF9F4" : "transparent"}
+                      color={selected ? "#C95C18" : "fg"}
+                      fontSize="13px"
+                      fontWeight={selected ? "500" : "400"}
+                      textAlign="left"
+                      cursor="pointer"
+                      transition="background-color 0.12s ease"
+                      _hover={{ bg: "#FFF5ED" }}
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleSelect(opt.value);
+                      }}
+                    >
+                      <Box flex={1} minW={0}>
+                        {customRender ? (
+                          customRender(opt)
+                        ) : (
+                          <Text truncate>{opt.label}</Text>
+                        )}
+                      </Box>
+                      {selected && (
+                        <Box color="#F47721" flexShrink={0} display="flex">
+                          <LuCheck size={15} />
+                        </Box>
+                      )}
+                    </Flex>
+                  );
+                })
+              )}
+            </Box>
           </Box>
         </Portal>
       )}

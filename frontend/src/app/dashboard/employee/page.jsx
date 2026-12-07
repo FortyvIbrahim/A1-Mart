@@ -17,6 +17,7 @@ import { REST_DAY_PIE_FULL_LABEL } from "@/utils/restDayBadges";
 import AgGrid from "@/components/AgGrid";
 import { employeeColDefs } from "@/colDefs/employee";
 import BranchFilter from "@/components/BranchFilter";
+import EmployeeImportButton from "@/components/EmployeeImportButton";
 
 const mapReligion = (value) => {
   if (!value) return "Unset";
@@ -41,7 +42,7 @@ const mapGender = (value) => {
 };
 
 function EmployeeDashboard() {
-  const { employees, loading } = useEmployee({
+  const { employees, loading, refresh } = useEmployee({
     filterInactive: true,
   });
 
@@ -217,6 +218,9 @@ function EmployeeDashboard() {
         <DashboardCard
           title="Employees"
           subtitle="Use search, filters and sorting to narrow records."
+          rightSection={
+            allowAdd ? <EmployeeImportButton onSuccess={refresh} /> : null
+          }
         >
           <AgGrid
             bare

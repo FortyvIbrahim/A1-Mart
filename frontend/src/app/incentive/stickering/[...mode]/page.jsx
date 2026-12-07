@@ -33,7 +33,10 @@ const INITIAL_VALUES = {
 
 const VALIDATION_SCHEMA = Yup.object().shape({
   material_type: Yup.string().required("Material type is required"),
-  selected_month: Yup.date().nullable(),
+  selected_month: Yup.date()
+    .nullable()
+    .typeError("Month is required")
+    .required("Month is required"),
   incentive_type: Yup.string()
     .oneOf(
       ["single_percentage", "ranged_percentage", "fixed", "ranged_fixed"],
@@ -154,10 +157,13 @@ export default function StickeringIncentiveForm({ params }) {
   const isViewMode = mode[0] === "view";
   const isEditMode = mode[0] === "edit";
 
-  // Fetch existing data when material_type is selected (create mode only)
-  // Works with both month selected and month null
+  // Fetch existing data when both material_type and month are selected (create mode only)
   const fetchExistingIncentive = async (materialType, month, setFieldValue) => {
-    if (!materialType || !isCreateMode) return;
+    if (!materialType || !month || !isCreateMode) {
+      setExistingEntryId(null);
+      setExistingEntryInfo(null);
+      return;
+    }
 
     try {
       setLoadingExisting(true);
@@ -277,23 +283,29 @@ export default function StickeringIncentiveForm({ params }) {
       // Works with both month selected and month null
       if (isCreateMode && values.material_type) {
         const monthString = values.selected_month
-          ? moment(values.selected_month).format("YYYY-MM")
+          ? moment(values.selected_month).startOf("month").format("YYYY-MM-DD")
           : null;
         const existing = await getIncentiveStickeringByMaterialTypeAndMonth(
           values.material_type,
           monthString
         );
 
-        if (
-          existing.code === 200 &&
-          existing.data &&
-          (monthString !== null || existing.data[0].selected_month === null)
-        ) {
-          const existingEntry = Array.isArray(existing.data)
-            ? existing.data[0]
-            : existing.data;
+        const existingList = Array.isArray(existing?.data)
+          ? existing.data
+          : existing?.data
+          ? [existing.data]
+          : [];
+        const existingEntry = existingList.find((item) => {
+          const itemMonth = item.selected_month
+            ? moment(item.selected_month).format("YYYY-MM")
+            : null;
+          const targetMonth = monthString
+            ? moment(monthString).format("YYYY-MM")
+            : null;
+          return itemMonth === targetMonth;
+        });
 
-          if (existingEntry) {
+        if (existing.code === 200 && existingEntry) {
             const existingId = existingEntry.incentive_stickering_id;
             const monthText = existingEntry.selected_month
               ? moment(existingEntry.selected_month).format("MMM YYYY")
@@ -307,7 +319,6 @@ export default function StickeringIncentiveForm({ params }) {
             );
             router.push(`/incentive/stickering/edit/${existingId}`);
             return;
-          }
         }
       }
 
@@ -316,7 +327,7 @@ export default function StickeringIncentiveForm({ params }) {
         material_type: values.material_type,
         incentive_type: values.incentive_type,
         selected_month: values.selected_month
-          ? moment(values.selected_month).format("YYYY-MM")
+          ? moment(values.selected_month).startOf("month").format("YYYY-MM-DD")
           : null,
       };
 
@@ -438,8 +449,9 @@ export default function StickeringIncentiveForm({ params }) {
                     name="selected_month"
                     type="month"
                     method="date-picker"
-                    placeholder="Optional"
+                    placeholder="Select month"
                     viewOnly={isViewMode}
+                    isRequired
                     onChange={async (date) => {
                       setFieldValue("selected_month", date);
                       // Clear existing entry state when month changes
@@ -558,6 +570,7 @@ export default function StickeringIncentiveForm({ params }) {
                           valueField="percentage"
                           existingRanges={values.ranged_percentage || []}
                           viewOnly={isViewMode}
+                          isRequired
                         />
                         <ErrorMessage name="ranged_percentage">
                           {(msg) => (
@@ -593,6 +606,7 @@ export default function StickeringIncentiveForm({ params }) {
                           valueField="fixed"
                           existingRanges={values.ranged_fixed || []}
                           viewOnly={isViewMode}
+                          isRequired
                         />
                         <ErrorMessage name="ranged_fixed">
                           {(msg) => (

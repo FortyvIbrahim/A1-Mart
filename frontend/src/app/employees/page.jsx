@@ -12,6 +12,7 @@ import toast from "react-hot-toast";
 import usePermission from "@/customHooks/usePermission";
 import { employeeColDefs } from "@/colDefs/employee";
 import CustomInput from "@/components/CustomInput";
+import EmployeeImportButton from "@/components/EmployeeImportButton";
 
 export default function Home() {
   const {
@@ -68,8 +69,8 @@ export default function Home() {
         mainCard
         title="Employees List"
         rightSection={
-          <Flex gap="12px" align="center">
-            
+          <Flex gap="12px" align="center" wrap="wrap">
+            {allowAdd && <EmployeeImportButton onSuccess={refresh} />}
 
             <Button h="36px" px="14px" fontSize="13px" fontWeight="600" borderRadius="6px" onClick={sync}>
               <i className="fa fa-sync" />

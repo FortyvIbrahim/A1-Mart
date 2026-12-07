@@ -22,6 +22,10 @@ class EmployeesUsecase {
     return this.repo.bulkCreate(rows);
   }
 
+  bulkUpsert(rows) {
+    return this.repo.bulkUpsert(rows);
+  }
+
   update(employee_code, payload) {
     const { driver_details, ...employeePayload } = payload;
     return this.repo.update(employee_code, employeePayload).then((result) => {

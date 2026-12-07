@@ -93,6 +93,149 @@ class EmployeesRepository {
     });
   }
 
+  async bulkUpsert(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return { inserted: 0, updated: 0, failed: [] };
+    }
+
+    const ALLOWED_COLUMNS = new Set([
+      "employee_name",
+      "designation_id",
+      "department_id",
+      "section_id",
+      "branch_id",
+      "rest_day",
+      "gender",
+      "religion",
+      "marital_status",
+      "birthdate",
+      "probation",
+      "confirmation_date",
+      "termination_date",
+      "email_id",
+      "hours_worked_per_year",
+      "hours_worked_per_week",
+      "part_time",
+      "mobile_number",
+      "is_face_registered",
+      "termination_reason",
+      "terminated",
+      "profile_img_url",
+      "incentive_type",
+      "account_no",
+      "ifsc_code",
+      "pf_uan",
+      "buyer_alias",
+      "employee_category",
+    ]);
+
+    const NULL_IF_EMPTY = new Set([
+      "gender",
+      "religion",
+      "marital_status",
+      "email_id",
+      "account_no",
+      "ifsc_code",
+      "pf_uan",
+      "buyer_alias",
+      "employee_category",
+      "incentive_type",
+      "profile_img_url",
+      "termination_reason",
+    ]);
+
+    const queryPromise = (sql, params) =>
+      new Promise((resolve, reject) => {
+        this.db.query(sql, params, (err, result) => {
+          if (err) reject(err);
+          else resolve(result);
+        });
+      });
+
+    const codes = [
+      ...new Set(
+        rows
+          .map((r) => (r.employee_code != null ? String(r.employee_code).trim() : ""))
+          .filter(Boolean)
+      ),
+    ];
+
+    const existingSet = new Set();
+    if (codes.length > 0) {
+      const existingRows = await queryPromise(
+        "SELECT employee_code FROM employees WHERE employee_code IN (?)",
+        [codes]
+      );
+      (existingRows || []).forEach((r) => {
+        if (r.employee_code != null) existingSet.add(String(r.employee_code));
+      });
+    }
+
+    let inserted = 0;
+    let updated = 0;
+    const failed = [];
+
+    for (const rawRow of rows) {
+      const code = rawRow.employee_code != null ? String(rawRow.employee_code).trim() : "";
+      if (!code) {
+        failed.push({ employee_code: "", error: "Employee Code is required" });
+        continue;
+      }
+
+      const fields = {};
+      for (const [key, val] of Object.entries(rawRow)) {
+        if (key === "employee_code" || !ALLOWED_COLUMNS.has(key) || val === undefined) {
+          continue;
+        }
+        fields[key] = val === "" && NULL_IF_EMPTY.has(key) ? null : val;
+      }
+
+      const exists = existingSet.has(code);
+      try {
+        if (exists) {
+          if (Object.keys(fields).length > 0) {
+            await queryPromise("UPDATE employees SET ? WHERE employee_code = ?", [
+              fields,
+              code,
+            ]);
+          }
+          updated += 1;
+        } else {
+          if (!fields.employee_name || String(fields.employee_name).trim() === "") {
+            failed.push({
+              employee_code: code,
+              error: "Employee Name is required for new employees",
+            });
+            continue;
+          }
+          const insertPayload = {
+            employee_code: code,
+            ...fields,
+            gender: fields.gender || "O",
+          };
+          await queryPromise("INSERT INTO employees SET ?", insertPayload);
+          existingSet.add(code);
+          inserted += 1;
+        }
+      } catch (err) {
+        logger.Log({
+          level: logger.LEVEL.ERROR,
+          component: "REPOSITORY.EMPLOYEES",
+          code: "REPOSITORY.EMPLOYEES.BULKUPSERT.ERROR",
+          description: err.toString(),
+          category: "",
+          ref: { employee_code: code },
+        });
+        failed.push({
+          employee_code: code,
+          error: err.sqlMessage || err.message || "Failed to save employee",
+        });
+      }
+    }
+
+    return { inserted, updated, failed };
+  }
+
   update(employee_code, payload) {
     return new Promise((resolve, reject) => {
       this.db.query(

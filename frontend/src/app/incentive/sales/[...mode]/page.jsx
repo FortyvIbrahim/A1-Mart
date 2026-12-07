@@ -33,7 +33,10 @@ const INITIAL_VALUES = {
 
 const VALIDATION_SCHEMA = Yup.object().shape({
     cluster_size: Yup.string().required("Cluster size is required"),
-    selected_month: Yup.date().nullable(),
+    selected_month: Yup.date()
+        .nullable()
+        .typeError("Month is required")
+        .required("Month is required"),
     incentive_type: Yup.string()
         .oneOf(
             ["single_percentage", "ranged_percentage", "fixed", "ranged_fixed"],
@@ -161,10 +164,13 @@ export default function SalesIncentiveForm({ params }) {
     const isViewMode = mode[0] === "view";
     const isEditMode = mode[0] === "edit";
 
-    // Fetch existing data when cluster_size is selected (create mode only)
-    // Works with both month selected and month null
+    // Fetch existing data when both cluster_size and month are selected (create mode only)
     const fetchExistingIncentive = async (clusterSize, month, setFieldValue) => {
-        if (!clusterSize || !isCreateMode) return;
+        if (!clusterSize || !month || !isCreateMode) {
+            setExistingEntryId(null);
+            setExistingEntryInfo(null);
+            return;
+        }
 
         try {
             setLoadingExisting(true);
@@ -437,8 +443,9 @@ export default function SalesIncentiveForm({ params }) {
                                         name="selected_month"
                                         type="month"
                                         method="date-picker"
-                                        placeholder="Optional"
+                                        placeholder="Select month"
                                         viewOnly={isViewMode}
+                                        isRequired
                                         onChange={async (date) => {
                                             setFieldValue("selected_month", date);
                                             // Clear existing entry state when month changes
@@ -543,6 +550,7 @@ export default function SalesIncentiveForm({ params }) {
                                                     valueField="percentage"
                                                     existingRanges={values.ranged_percentage || []}
                                                     viewOnly={isViewMode}
+                                                    isRequired
                                                 />
                                                 <ErrorMessage name="ranged_percentage">
                                                     {(msg) => (
@@ -578,6 +586,7 @@ export default function SalesIncentiveForm({ params }) {
                                                     valueField="fixed"
                                                     existingRanges={values.ranged_fixed || []}
                                                     viewOnly={isViewMode}
+                                                    isRequired
                                                 />
                                                 <ErrorMessage name="ranged_fixed">
                                                     {(msg) => (
