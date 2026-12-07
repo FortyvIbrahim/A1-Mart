@@ -1,0 +1,51 @@
+# Deploys the backend/ folder to AWS Elastic Beanstalk on every push to main
+# that changes backend code. Can also be run by hand: GitHub → Actions →
+# "Deploy backend to AWS" → Run workflow.
+#
+# Needs repo secrets AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
+# App settings (DB, API keys, JWT) live in Beanstalk → Configuration →
+# Environment properties, never in this repo.
+name: Deploy backend to AWS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/deploy-backend.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+env:
+  EB_APPLICATION: A1-MART
+  EB_ENVIRONMENT: A1-MART-env
+  AWS_REGION: ap-south-1
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Zip backend folder
+        working-directory: backend
+        run: |
+          zip -r ../backend-deploy.zip . \
+            -x "node_modules/*" ".env" ".env.*" "*.log" ".DS_Store" \
+               "sample-data/.manifest.json" "keys/jwt/*.key" "config.json"
+
+      - name: Deploy to Elastic Beanstalk
+        uses: einaregilsson/beanstalk-deploy@v22
+        with:
+          aws_access_key: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws_secret_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          application_name: ${{ env.EB_APPLICATION }}
+          environment_name: ${{ env.EB_ENVIRONMENT }}
+          region: ${{ env.AWS_REGION }}
+          version_label: backend-${{ github.sha }}-${{ github.run_attempt }}
+          deployment_package: backend-deploy.zip
+          use_existing_version_if_available: true
+          wait_for_environment_recovery: 300
